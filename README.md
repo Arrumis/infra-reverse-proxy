@@ -7,14 +7,23 @@
 
 ```bash
 cp .env.example .env.local
+vim .env.local
+install -d -m 700 secrets
+touch secrets/cloudflare_dns_api_token
+chmod 600 secrets/cloudflare_dns_api_token
 ./scripts/init-layout.sh
 docker compose --env-file .env.local up -d
 ```
 
-証明書を取得できる公開条件がそろっている場合:
+`.env.local` の `BASIC_AUTH_PASSWORD` に固有の値を設定してから初期化します。
+Compose は DNS 認証ファイルを常にマウントします。Tunnel だけで運用する場合は空の
+ファイルを用意できます。Traefik に証明書を取得させる場合は対象ゾーン用の DNS
+認証トークンを入れてから起動します。
+
+Traefik の直接接続用証明書を確認する場合は、利用するサービスを指定します。
 
 ```bash
-./scripts/request-certificates.sh
+CERTIFICATE_SERVICES="infra-reverse-proxy app-wordpress app-tategaki" ./scripts/request-certificates.sh
 ```
 
 ## 変更する値
@@ -40,10 +49,9 @@ docker compose --env-file .env.local up -d
 通常公開:
 
 - ブログ
-- 記事購読機能
 - 縦書き小説リーダー
 - ファイル同期機能
-- 遠隔接続サーバー
+- 棚番帳（追加設定で利用）
 
 簡易認証で保護する管理系:
 
@@ -58,16 +66,16 @@ docker compose --env-file .env.local up -d
 
 ## クラウドフレアトンネル
 
-生成されるトラエフィック設定には、`127.0.0.1:8089`で待ち受けるトンネル専用入口が含まれます。
-この入口ではブログ、縦書き小説リーダー、`www`から親ドメインへの転送、簡易認証で
-保護したサーバー監視画面を扱います。転送情報はこのサーバー内部からの接続だけを信頼するため、
-クラウドフレア側のHTTPSと訪問者IPを正しく認識できます。
+トンネル専用入口は既定で `127.0.0.1:8089` です。Cloudflare の公開ホスト名の
+接続先を `http://127.0.0.1:8089` に設定します。ブログ、縦書き小説リーダー、
+`www` 転送、認証付きの Munin を扱い、棚番帳は設定した場合に加わります。
+この入口の転送ヘッダーはループバックからの接続に限って信頼します。
 
 ## 証明書の自動更新
 
-家庭内から直接接続するときのLet’s Encrypt証明書は、Cloudflare DNSを使って
-自動更新します。`ponkotu.org`だけにDNS編集とゾーン読み取りを許可したAPIトークンを、
-次のファイルへ保存します。
+Traefik に直接 HTTPS 接続するときの Let's Encrypt 証明書は、Cloudflare DNS を使って
+自動更新します。対象ゾーンだけに DNS 編集とゾーン読み取りを許可した API トークンを、
+次のファイルへ保存します。Cloudflare Tunnel のコネクター用トークンは別の認証情報です。
 
 ```text
 secrets/cloudflare_dns_api_token
@@ -99,9 +107,10 @@ Traefikには読み取り専用の秘密ファイルとして渡します。
 - 公開回線、固定アドレス、ルーター転送、動的な名前解決はこのリポジトリの担当外です。
 - 初回導入は `docker-stack-installer` から呼び出す前提です。
 
-## 安全な運用への変更
+## 管理画面の認証免除
 
-Basic認証パスワードは未設定・既知の初期値なら初期化を中止します。固有値をGit管理外の.env.localに設定してください。LAN・Tailscaleからの認証免除を既定に戻しました。BASIC_AUTH_EXEMPT_SOURCE_RANGESで範囲を調整でき、明示的に空欄を指定すれば認証免除を無効化できます。
+LAN と Tailscale の認証免除範囲は `BASIC_AUTH_EXEMPT_SOURCE_RANGES` で調整できます。
+明示的に空欄にすると認証免除を無効にできます。
 
 ## 棚番帳を公開する場合
 
