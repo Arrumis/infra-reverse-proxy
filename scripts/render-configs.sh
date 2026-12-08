@@ -16,6 +16,8 @@ WWW_HOST_REGEX="${WWW_HOST//./\\\\.}"
 TTRSS_HOST="${TTRSS_HOST:-ttrss.${DOMAIN}}"
 MUNIN_HOST="${MUNIN_HOST:-munin.${DOMAIN}}"
 TATEGAKI_HOST="${TATEGAKI_HOST:-tategaki.${DOMAIN}}"
+TANABAN_HOST="${TANABAN_HOST:-}"
+TANABAN_GATEWAY_UPSTREAM="${TANABAN_GATEWAY_UPSTREAM:-}"
 SYNCTHING_HOST="${SYNCTHING_HOST:-syncthing.${DOMAIN}}"
 OPENVPN_HOST="${OPENVPN_HOST:-openvpn.${DOMAIN}}"
 TRAEFIK_HOST="${TRAEFIK_HOST:-traefik.${DOMAIN}}"
@@ -46,9 +48,10 @@ static_target="data/traefik/traefik.yml"
 dynamic_target="data/traefik/dynamic/routes.yml"
 static_config="$(mktemp data/traefik/.traefik.XXXXXX)"
 dynamic_config="$(mktemp data/traefik/dynamic/.routes.XXXXXX)"
+middlewares_tmp="$(mktemp)"
 routers_tmp="$(mktemp)"
 services_tmp="$(mktemp)"
-trap 'rm -f "${routers_tmp}" "${services_tmp}" "${static_config}" "${dynamic_config}"' EXIT
+trap 'rm -f "${middlewares_tmp}" "${routers_tmp}" "${services_tmp}" "${static_config}" "${dynamic_config}"' EXIT
 
 emit_redirect_router() {
   local name="$1"
@@ -215,6 +218,53 @@ emit_tunnel_router \
   200 \
   $'        - protected-basic-auth\n        - munin-prefix'
 
+if [[ -n "${TANABAN_HOST}" && -n "${TANABAN_GATEWAY_UPSTREAM}" ]]; then
+  if [[ ! "${TANABAN_GATEWAY_UPSTREAM}" =~ ^127\.0\.0\.1:[0-9]{1,5}$ ]]; then
+    echo 'TANABAN_GATEWAY_UPSTREAM には棚番帳Caddyのループバックアドレスとポートを指定してください。' >&2
+    exit 1
+  fi
+  emit_tunnel_router "tanaban" "Host(\`${TANABAN_HOST}\`)" "tanaban"
+  emit_standard_host "tanaban" "${TANABAN_HOST}" "http://${TANABAN_GATEWAY_UPSTREAM}"
+elif [[ -n "${TANABAN_HOST}" ]]; then
+  tanaban_proxy_secret="$(<secrets/tanaban_proxy_key)"
+  if [[ ! "${tanaban_proxy_secret}" =~ ^[0-9a-f]{64}$ ]] || [[ ! -s data/traefik/dynamic/.tanaban.htpasswd ]]; then
+    echo "棚番帳の認証設定が不足しています。" >&2
+    exit 1
+  fi
+
+  emit_tunnel_router "tanaban" "Host(\`${TANABAN_HOST}\`)" "tanaban" 200 \
+    $'        - https-redirect\n        - tanaban-security-headers\n        - tanaban-login-limit\n        - tanaban-login'
+  emit_redirect_router "tanaban" "Host(\`${TANABAN_HOST}\`)" "tanaban"
+  emit_tls_router "tanaban" "Host(\`${TANABAN_HOST}\`)" "tanaban" 100 \
+    $'        - tanaban-security-headers\n        - tanaban-lan-login-limit\n        - tanaban-login'
+  emit_service_url "tanaban" "http://127.0.0.1:3001"
+  cat >>"${middlewares_tmp}" <<EOF
+    tanaban-security-headers:
+      headers:
+        customRequestHeaders:
+          X-Tanaban-Proxy-Key: "${tanaban_proxy_secret}"
+        customResponseHeaders:
+          Cache-Control: "private, no-store"
+          X-Robots-Tag: "noindex, nofollow"
+    tanaban-login-limit:
+      rateLimit:
+        average: 12
+        burst: 40
+        sourceCriterion:
+          requestHeaderName: CF-Connecting-IP
+    tanaban-lan-login-limit:
+      rateLimit:
+        average: 12
+        burst: 40
+    tanaban-login:
+      basicAuth:
+        realm: "Tanaban"
+        usersFile: /etc/traefik/dynamic/.tanaban.htpasswd
+        headerField: X-Tanaban-User
+        removeHeader: true
+EOF
+fi
+
 emit_standard_host "wordpress" "${ROOT_HOST}" "http://${WORDPRESS_UPSTREAM}"
 emit_standard_host "ttrss" "${TTRSS_HOST}" "http://${TTRSS_UPSTREAM}"
 emit_standard_host "tategaki" "${TATEGAKI_HOST}" "http://${TATEGAKI_UPSTREAM}"
@@ -364,6 +414,9 @@ http:
     munin-prefix:
       addPrefix:
         prefix: /munin
+EOF
+cat "${middlewares_tmp}" >>"${dynamic_config}"
+cat >>"${dynamic_config}" <<EOF
 
   serversTransports:
     insecure-skip-verify:

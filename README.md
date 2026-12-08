@@ -102,3 +102,13 @@ Traefikには読み取り専用の秘密ファイルとして渡します。
 ## 安全な運用への変更
 
 Basic認証パスワードは未設定・既知の初期値なら初期化を中止します。固有値をGit管理外の.env.localに設定してください。LAN・Tailscaleからの認証免除を既定に戻しました。BASIC_AUTH_EXEMPT_SOURCE_RANGESで範囲を調整でき、明示的に空欄を指定すれば認証免除を無効化できます。
+
+## 棚番帳を公開する場合
+
+棚番帳に付属する Caddy のポートを他サービスと重複しない番号に変更し、棚番帳側の
+`TANABAN_ORIGIN` に実際の HTTPS オリジンを設定します。Traefik 側の
+`.env.local` に `TANABAN_HOST` と `TANABAN_GATEWAY_UPSTREAM` を設定すると、
+公開リクエストが Caddy に渡り、棚番帳側の認証が使われます。
+
+既存の Traefik 認証を利用する棚番帳は、`TANABAN_HOST` とホスト側の認証ファイルを
+引き続き使えます。認証ファイルや運用中の生成済みルーター設定はローカルで管理します。

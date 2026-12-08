@@ -21,5 +21,6 @@ data/log/*
 !data/log_letsencrypt/.gitkeep
 data/log_letsencrypt/*
 .htpasswd
+.htpasswd.backup-*
 secrets/*
 !secrets/.gitkeep

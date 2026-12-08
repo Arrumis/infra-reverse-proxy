@@ -27,21 +27,31 @@ MIRAKURUN_HOST="${MIRAKURUN_HOST:-mirakurun.${DOMAIN}}"
 EPGREC_HOST="${EPGREC_HOST:-epgrec.${DOMAIN}}"
 EPGSTATION_HOST="${EPGSTATION_HOST:-${EPGREC_HOST}}"
 
-declare -a checks=(
-  "${ROOT_HOST}|/"
-  "${TTRSS_HOST}|/tt-rss/"
-  "${MUNIN_HOST}|/"
-  "${TATEGAKI_HOST}|/"
-  "${SYNCTHING_HOST}|/"
-  "${OPENVPN_HOST}|/admin"
-  "${TRAEFIK_HOST}|/dashboard/"
-  "${MIRAKURUN_HOST}|/"
-  "${EPGREC_HOST}|/"
-)
-
-if [[ "${EPGSTATION_HOST}" != "${EPGREC_HOST}" ]]; then
-  checks+=("${EPGSTATION_HOST}|/")
-fi
+TANABAN_HOST="${TANABAN_HOST:-}"
+checks=()
+read -r -a services <<<"${CERTIFICATE_SERVICES:-infra-reverse-proxy app-wordpress app-ttrss infra-munin app-tategaki app-syncthing app-openvpn app-mirakurun-epgstation}"
+for service in "${services[@]}"; do
+  case "${service}" in
+    infra-reverse-proxy) checks+=("${TRAEFIK_HOST}|/dashboard/") ;;
+    app-wordpress) checks+=("${ROOT_HOST}|/") ;;
+    app-ttrss) checks+=("${TTRSS_HOST}|/tt-rss/") ;;
+    infra-munin) checks+=("${MUNIN_HOST}|/") ;;
+    app-tategaki) checks+=("${TATEGAKI_HOST}|/") ;;
+    app-syncthing) checks+=("${SYNCTHING_HOST}|/") ;;
+    app-openvpn) checks+=("${OPENVPN_HOST}|/admin") ;;
+    app-mirakurun-epgstation)
+      checks+=("${MIRAKURUN_HOST}|/" "${EPGREC_HOST}|/")
+      if [[ "${EPGSTATION_HOST}" != "${EPGREC_HOST}" ]]; then
+        checks+=("${EPGSTATION_HOST}|/")
+      fi
+      ;;
+    app-tanaban)
+      if [[ -n "${TANABAN_HOST}" ]]; then
+        checks+=("${TANABAN_HOST}|/")
+      fi
+      ;;
+  esac
+done
 
 ./scripts/render-configs.sh
 docker compose --env-file "${ENV_FILE}" up -d
